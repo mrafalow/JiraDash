@@ -1384,6 +1384,13 @@ function trNeededChip(key){
 function renderProdValCell(t){
   const tr = trReviewApi();
   if(!tr) return '<span class="tr-status-muted">—</span>';
+  const msTicket = tr.isMsRecentlyClosedTicket && tr.isMsRecentlyClosedTicket(t);
+  if(msTicket){
+    const note = tr.prodValClosed(t)
+      ? 'Prod Validation closed'
+      : 'MS closed parent — vendor Prod Val subtask may still show open in Jira';
+    return '<span class="tr-phase-chip tr-phase-done" title="'+escapeAttr(note)+'">Complete</span>';
+  }
   const info = tr.closedTranslationsState(t);
   if(info.state === 'awaiting-prodval'){
     return '<span class="tr-phase-chip tr-phase-wait" title="Prod Validation subtask not closed yet">Validate</span>';
@@ -1425,11 +1432,18 @@ function renderTranslationsCell(t){
       actionHtml = '<div class="tr-cell tr-cell--compact">'+trStatusChip('All closed', 'ok')+'</div>';
     }
   } else if(info.state === 'not-started'){
-    actionHtml = '<div class="tr-cell tr-cell--compact">'+trStatusChip(label, 'muted')+trNotNeededChip(key)+'</div>';
+    const msNotStarted = tr.isMsRecentlyClosedTicket && tr.isMsRecentlyClosedTicket(t);
+    const nsVariant = msNotStarted ? 'nudge' : 'muted';
+    actionHtml = '<div class="tr-cell tr-cell--compact">'+trStatusChip(label, nsVariant)+trNotNeededChip(key)+'</div>';
   } else if(info.state === 'pending'){
     actionHtml = '<div class="tr-cell tr-cell--compact">'+trStatusChip(label, 'progress')+trNotNeededChip(key)+'</div>';
-  } else if(info.state === 'nudge-ms'){
-    actionHtml = '<div class="tr-cell tr-cell--compact">'+trStatusChip(label, 'nudge')+trNotNeededChip(key)+'</div>';
+  } else if(info.state === 'waiting'){
+    const msWaiting = tr.isMsRecentlyClosedTicket && tr.isMsRecentlyClosedTicket(t);
+    const waitVariant = msWaiting ? 'nudge' : 'progress';
+    actionHtml = '<div class="tr-cell tr-cell--compact">' +
+      trStatusChip(label, waitVariant) +
+      (msWaiting ? '' : trNotNeededChip(key)) +
+      '</div>';
   } else {
     actionHtml = '<div class="tr-cell tr-cell--compact"><span class="tr-status-muted">'+escapeHtml(label)+'</span></div>';
   }
@@ -1507,7 +1521,7 @@ function renderTable(){
   wrap.innerHTML = html;
 }
 
-/** Recently closed parents needing translation follow-up (review, pending, nudge-ms). */
+/** Recently closed parents needing translation follow-up (review, waiting, not-started). */
 function translationActionTickets(){
   const tr = trReviewApi();
   if(!tr) return [];

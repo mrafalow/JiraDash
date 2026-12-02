@@ -38,7 +38,7 @@ function run(){
       { type: 'TRANSLATIONS', status: 'Not Started', summary: 'TRANSLATIONS | es-US' }
     ]
   });
-  assert(tr.closedTranslationsState(withTrOpen).state === 'not-started', 'TR not started → not-started');
+  assert(tr.closedTranslationsState(withTrOpen).state === 'not-started', 'WDW open TR Not Started → not-started');
 
   const inFlight = ticket({
     subtasks: [
@@ -46,7 +46,7 @@ function run(){
       { type: 'TRANSLATIONS', status: 'In Progress', summary: 'TRANSLATIONS | es-US' }
     ]
   });
-  assert(tr.closedTranslationsState(inFlight).state === 'pending', 'TR in progress → pending');
+  assert(tr.closedTranslationsState(inFlight).state === 'pending', 'WDW TR in progress → pending');
 
   tr.saveChoice('WDW-1', 'not-needed');
   const marked = tr.closedTranslationsState(inFlight);
@@ -55,6 +55,62 @@ function run(){
 
   tr.saveChoice('WDW-1', 'clear');
   assert(tr.closedTranslationsState(inFlight).state === 'pending', 'clear choice → re-scan pending');
+
+  const msTicket = ticket({
+    key: 'CONTENT-99',
+    managedServices: true,
+    subtasks: [
+      { type: 'PRODVAL', status: 'In Progress', summary: 'PROD VALIDATION' }
+    ]
+  });
+  assert(
+    tr.closedTranslationsState(msTicket).state === 'review',
+    'MS badge without PRODVAL closed → decide translations'
+  );
+  tr.saveChoice('CONTENT-99', 'needed');
+  assert(tr.closedTranslationsState(msTicket).state === 'not-started', 'MS needed no TR → not-started');
+
+  const msWithTr = ticket({
+    key: 'CONTENT-100',
+    managedServices: true,
+    subtasks: [
+      { type: 'PRODVAL', status: 'Open', summary: 'PROD VALIDATION' },
+      { type: 'TRANSLATIONS', status: 'Not Started', summary: 'TRANSLATIONS | es-US' }
+    ]
+  });
+  assert(tr.closedTranslationsState(msWithTr).state === 'waiting', 'MS open TR → waiting');
+  assert(!tr.needsTranslationAction(msWithTr), 'MS waiting → not in action lane');
+
+  tr.saveChoice('CONTENT-100', 'not-needed');
+  assert(
+    tr.closedTranslationsState(msWithTr).state === 'waiting',
+    'MS open TR overrides stored not-needed'
+  );
+
+  const msBySummary = ticket({
+    key: 'CONTENT-101',
+    managedServices: true,
+    subtasks: [
+      { type: 'PRODVAL', status: 'Open', summary: 'PROD VALIDATION' },
+      { summary: 'TRANSLATIONS | fr-CA', status: 'In Progress' }
+    ]
+  });
+  assert(tr.closedTranslationsState(msBySummary).state === 'waiting', 'MS TR detected from summary');
+
+  const roseCrown = ticket({
+    key: 'CONTENT-151054',
+    managedServices: true,
+    subtasks: [
+      {
+        summary: 'Translations | Confidential | WDW | Dine | EPCOT | Rose and Crown Dining Room |  Content Updates',
+        status: 'Closed',
+        key: 'CONTENT-155518'
+      }
+    ]
+  });
+  tr.saveChoice('CONTENT-151054', 'needed');
+  const rc = tr.closedTranslationsState(roseCrown);
+  assert(rc.state === 'all-closed' && rc.reason === 'subtask-closed', 'CONTENT-151054 closed TR → all-closed');
 
   const closedTr = ticket({
     key: 'WDW-3',

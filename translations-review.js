@@ -108,8 +108,25 @@
     return !!(st && st.status === 'Closed');
   }
 
+  function summaryIndicatesTranslations(summary){
+    if(!summary) return false;
+    const head = String(summary).trim().split('|')[0].trim();
+    return /^TRANSLATION/i.test(head);
+  }
+
+  function isSubtaskDone(status){
+    const s = String(status || '').trim().toLowerCase();
+    if(!s) return false;
+    if(s === 'closed' || s === 'done' || s === 'complete' || s === 'completed') return true;
+    if(s.indexOf('closed') >= 0 || s.indexOf('complete') >= 0) return true;
+    return false;
+  }
+
   function translationsSubtask(ticket){
-    return subtaskByType(ticket, 'TRANSLATIONS');
+    const subs = (ticket && ticket.subtasks) || [];
+    const byType = subs.find(st => st && st.type === 'TRANSLATIONS');
+    if(byType) return byType;
+    return subs.find(st => st && summaryIndicatesTranslations(st.summary)) || null;
   }
 
   /** Jira workflow bucket for an open Translations subtask. */
@@ -138,35 +155,48 @@
     return 'not-started';
   }
 
-  /** MS owns translation follow-up when parent assignee is not you (typical CONTENT handoff). */
-  function isMsTranslationsHandoff(ticket){
+  /** Same cohort as the **MS** badge on Recently Closed (CONTENT / managedServices). */
+  function isMsRecentlyClosedTicket(ticket){
     if(!ticket) return false;
-    if(ticket.assigneeIsCurrentUser === true) return false;
     const key = String(ticket.key || '').toUpperCase();
     if(key.startsWith('CONTENT-')) return true;
-    if(ticket.managedServices || ticket.scoringProfile === 'ms') return true;
-    return false;
+    return !!(ticket.managedServices || ticket.scoringProfile === 'ms');
+  }
+
+  /** @deprecated alias — use isMsRecentlyClosedTicket */
+  function isMsTranslationsHandoff(ticket){
+    return isMsRecentlyClosedTicket(ticket);
   }
 
   /**
    * Display state for Recently Closed translations column.
-   * awaiting-prodval | review | all-closed | not-started | pending | nudge-ms
+   * WDW (yours): prod val must close first; in-flight → pending.
+   * MS badge: prod val may stay open; Needed/Not needed + Waiting when TR exists.
    */
   function closedTranslationsState(ticket){
-    if(!prodValClosed(ticket)) return { state: 'awaiting-prodval' };
+    const ms = isMsRecentlyClosedTicket(ticket);
+    if(!prodValClosed(ticket) && !ms) return { state: 'awaiting-prodval' };
 
     const tr = translationsSubtask(ticket);
     const choice = getChoice(ticket.key);
+
+    /** MS: Jira Translations subtask drives status; decide Needed/Not needed only when none exists. */
+    if(ms && tr){
+      if(isSubtaskDone(tr.status)){
+        return { state: 'all-closed', reason: 'subtask-closed' };
+      }
+      return { state: 'waiting', reason: 'subtask-open' };
+    }
 
     if(choice === 'not-needed'){
       return { state: 'all-closed', reason: 'marked-not-needed' };
     }
 
-    if(tr && tr.status === 'Closed'){
+    if(tr && isSubtaskDone(tr.status)){
       return { state: 'all-closed', reason: 'subtask-closed' };
     }
 
-    if(tr && tr.status !== 'Closed'){
+    if(tr && !isSubtaskDone(tr.status)){
       const phase = translationsSubtaskPhase(tr);
       if(phase === 'in-flight'){
         return { state: 'pending', reason: 'in-flight' };
@@ -175,10 +205,14 @@
     }
 
     if(choice === 'needed'){
-      if(isMsTranslationsHandoff(ticket)){
-        return { state: 'nudge-ms', reason: 'needed-ms' };
-      }
-      return { state: 'not-started', reason: 'needed-yours' };
+      return {
+        state: 'not-started',
+        reason: ms ? 'needed-no-subtask' : 'needed-yours'
+      };
+    }
+
+    if(ms){
+      return { state: 'review', reason: 'undecided-no-subtask' };
     }
 
     return { state: 'review', reason: 'undecided' };
@@ -186,7 +220,10 @@
 
   function needsTranslationAction(ticket){
     const s = closedTranslationsState(ticket).state;
-    return s === 'review' || s === 'not-started' || s === 'pending' || s === 'nudge-ms';
+    if(isMsRecentlyClosedTicket(ticket)){
+      return s === 'review' || s === 'not-started';
+    }
+    return s === 'review' || s === 'not-started' || s === 'waiting' || s === 'pending';
   }
 
   function statusLabel(info){
@@ -196,7 +233,7 @@
       case 'all-closed': return 'All closed';
       case 'not-started': return 'Not started';
       case 'pending': return 'In progress';
-      case 'nudge-ms': return 'Nudge MS';
+      case 'waiting': return 'Waiting';
       default: return '—';
     }
   }
@@ -211,6 +248,7 @@
     closedTranslationsState,
     needsTranslationAction,
     statusLabel,
+    isMsRecentlyClosedTicket,
     isMsTranslationsHandoff,
     translationsSubtaskPhase
   };

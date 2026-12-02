@@ -56,16 +56,32 @@ async function jiraFetch(path, options){
 
 async function jiraSearch(jql, fields, maxResults){
   // Legacy /rest/api/3/search is gone (HTTP 410). Use /search/jql (POST).
-  const data = await jiraFetch('/rest/api/3/search/jql', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+  // API returns up to 100 issues per page — follow nextPageToken until cap or isLast.
+  const uncapped = maxResults === 0;
+  const cap = uncapped ? Number.POSITIVE_INFINITY : (maxResults || 50);
+  const all = [];
+  let nextPageToken;
+  do{
+    const remaining = cap - all.length;
+    if(!uncapped && remaining <= 0) break;
+    const pageSize = uncapped ? 100 : Math.min(100, remaining);
+    const payload = {
       jql,
       fields: fields || undefined,
-      maxResults: maxResults || 50
-    })
-  });
-  return data.issues || [];
+      maxResults: pageSize
+    };
+    if(nextPageToken) payload.nextPageToken = nextPageToken;
+    const data = await jiraFetch('/rest/api/3/search/jql', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const batch = data.issues || [];
+    all.push(...batch);
+    if(data.isLast || !data.nextPageToken) break;
+    nextPageToken = data.nextPageToken;
+  } while(true);
+  return uncapped ? all : all.slice(0, cap);
 }
 
 function mapPriority(fields){
@@ -573,7 +589,7 @@ async function fetchSubtasksForParents(keys, currentAccountId, includeRaDescript
   for(const chunk of chunks){
     const jql = 'parent in (' + chunk.join(',') + ')';
     const fields = ['summary','status','assignee','created','duedate','resolutiondate','description','parent'];
-    const issues = await jiraSearch(jql, fields, 200);
+    const issues = await jiraSearch(jql, fields, 0);
     all.push(...issues);
   }
   return groupByParent(all, currentAccountId, includeRaDescription);
