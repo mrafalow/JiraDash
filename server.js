@@ -369,10 +369,15 @@ const server = http.createServer((req, res) => {
       require.resolve('./scripts/dscribe/dining-resolve.js');
       diningResolve = true;
     } catch (_) {}
+    let build = null;
+    try {
+      build = JSON.parse(fs.readFileSync(path.join(ROOT, 'build-meta.json'), 'utf8'));
+    } catch (_) { /* optional */ }
     ensureCloudId(cfg0).then((cfg) => {
       const cloudIdFromEnv = !!(process.env.JIRA_CLOUD_ID || '').trim();
       sendJson(res, 200, {
         ok: true,
+        build: build && build.commit ? build.commit : null,
         jiraConfigured: cfg.missing.length === 0,
         missing: cfg.missing,
         usingCloudId: !!cfg.cloudId,
