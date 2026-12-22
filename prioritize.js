@@ -84,6 +84,12 @@ function isManagedServicesTicket(ticket){
   return !!(ticket && (ticket.managedServices || ticket.scoringProfile === 'ms'));
 }
 
+/** DLR shop pushes — CONTENT parents you assist (not MS portfolio / not Solo day-to-day). */
+function isDlrWebAppShopsAssistTicket(ticket){
+  if(!ticket || ticket.summary == null) return false;
+  return String(ticket.summary).indexOf('DLR | WEB/App | Shops') >= 0;
+}
+
 function neededCraftSubtaskExists(needed, get){
   return ['COPY', 'MEDIA', 'ALTTEXT'].some(type => needed[type] && !!get(type));
 }
@@ -476,7 +482,7 @@ function normalizeFetchedData(data){
   (data.activeTickets || []).forEach(fixTicket);
   (data.recentlyClosedTickets || []).forEach(t => {
     fixTicket(t);
-    if(t && t.key && String(t.key).toUpperCase().startsWith('CONTENT-')){
+    if(t && t.key && String(t.key).toUpperCase().startsWith('CONTENT-') && !isDlrWebAppShopsAssistTicket(t)){
       t.managedServices = true;
       t.scoringProfile = 'ms';
     }
@@ -491,7 +497,7 @@ function normalizeFetchedData(data){
     return String(a.key || '').localeCompare(String(b.key || ''));
   });
   data.contentTickets.forEach(t => {
-    if(t && t.key && String(t.key).toUpperCase().startsWith('CONTENT-')){
+    if(t && t.key && String(t.key).toUpperCase().startsWith('CONTENT-') && !isDlrWebAppShopsAssistTicket(t)){
       t.managedServices = true;
       t.scoringProfile = 'ms';
     }
@@ -768,14 +774,15 @@ function msStallCalendarDueLabel(ticket){
 
 function collectMsCheckinTickets(data){
   const msSoloKeys = msSoloKeySet(data);
-  return ((data && data.contentTickets) || []).filter(t => isMsCheckinSoft(t, msSoloKeys));
+  return ((data && data.contentTickets) || []).filter(t =>
+    !isDlrWebAppShopsAssistTicket(t) && isMsCheckinSoft(t, msSoloKeys));
 }
 
 /** Hard stalls from CONTENT portfolio minus MS Solo — sorted by business days until due. */
 function collectMsStallTickets(data){
   const msSoloKeys = msSoloKeySet(data);
   return ((data && data.contentTickets) || [])
-    .filter(t => isMsStallHard(t, msSoloKeys))
+    .filter(t => !isDlrWebAppShopsAssistTicket(t) && isMsStallHard(t, msSoloKeys))
     .slice()
     .sort((a, b) => {
       const da = msStallBusinessDaysUntilDue(a);
@@ -1399,6 +1406,7 @@ if(typeof module === 'object' && module.exports){
     locationFromSummary,
     locationPhraseFromSummary,
     classifySubtaskType,
+    isDlrWebAppShopsAssistTicket,
     summaryIndicatesAltText,
     parseLeadingSubtaskSegment,
     subtaskDisplayLabel,

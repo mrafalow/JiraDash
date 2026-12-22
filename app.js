@@ -71,7 +71,21 @@ function iconSvg(name){
 
 /** CONTENT portfolio — same set as Active & Closed “OWNED BY MANAGED SERVICES”. */
 function msQueueTickets(){
-  return (STATE.data && STATE.data.contentTickets) || [];
+  return contentTicketsMsPortfolio(STATE.data);
+}
+
+function contentTicketsMsPortfolio(data){
+  return ((data && data.contentTickets) || []).filter(t => !isDlrWebAppShopsAssistTicket(t));
+}
+
+function dlrShopsAssistTickets(data){
+  const src = (data && data.contentTickets) || [];
+  return src.filter(t => isDlrWebAppShopsAssistTicket(t)).slice().sort((a, b) => {
+    const da = a.dueDate ? atMidnight(a.dueDate).getTime() : Number.POSITIVE_INFINITY;
+    const db = b.dueDate ? atMidnight(b.dueDate).getTime() : Number.POSITIVE_INFINITY;
+    if(da !== db) return da - db;
+    return String(a.key || '').localeCompare(String(b.key || ''));
+  });
 }
 
 function escapeHtml(s){ const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
@@ -435,6 +449,7 @@ function horizonSourceTickets(){
   active.concat(content).forEach(t => {
     if(!t || !t.key || seen.has(t.key)) return;
     if(isLaunchProgramTicket(t)) return;
+    if(isDlrWebAppShopsAssistTicket(t)) return;
     seen.add(t.key);
     out.push(t);
   });
@@ -1333,20 +1348,67 @@ function renderContentListHtml(tickets){
     '</tbody></table>';
 }
 
-/** CONTENT delivery footer under Active Requests only — hidden on Recently Closed. */
-function updateContentFooterVisibility(){
-  const footer = document.getElementById('contentDeliveryActive');
-  if(!footer) return;
-  footer.style.display = STATE.tableMode === 'active' ? '' : 'none';
+function renderDlrShopsAssistListHtml(tickets){
+  if(!tickets.length){
+    return '<div class="content-empty">No open DLR WEB/App Shops tickets right now.</div>';
+  }
+  return '<table class="content-table dlr-shops-table"><thead><tr>' +
+    '<th>Key</th><th>Summary</th><th>Status</th><th>Assignee</th><th>Due</th><th>Partner</th><th>Publish Early</th>' +
+    '</tr></thead><tbody>' +
+    tickets.map(t => {
+      const tLink = jiraLink(t.key);
+      const keyHtml = tLink
+        ? '<a class="jira-link" href="'+tLink+'" target="_blank" rel="noopener">'+escapeHtml(t.key)+'</a>'
+        : escapeHtml(t.key);
+      return '<tr>' +
+        '<td class="primary">'+keyHtml+'</td>' +
+        '<td class="content-summary">'+escapeHtml(t.summary || '')+'</td>' +
+        '<td>'+escapeHtml(t.status || '—')+'</td>' +
+        '<td>'+(t.assigneeName ? escapeHtml(t.assigneeName) : '—')+'</td>' +
+        '<td>'+escapeHtml(contentDueLabel(t.dueDate))+'</td>' +
+        '<td class="partner-cell">'+(t.partner ? formatPartnerCell(t.partner) : '—')+'</td>' +
+        '<td class="publish-early-cell">'+formatPublishEarlyCell(t.publishEarlyField)+'</td>' +
+      '</tr>';
+    }).join('') +
+    '</tbody></table>';
 }
 
-/** CONTENT delivery footer under Active & Closed only — never mixed into fire lanes or Solo. */
+/** MS + DLR assist footers under Active Requests only — hidden on Recently Closed. */
+function updateActiveRequestFootersVisibility(){
+  const show = STATE.tableMode === 'active';
+  ['contentDeliveryActive', 'dlrShopsAssistActive'].forEach(id => {
+    const footer = document.getElementById(id);
+    if(!footer) return;
+    if(!show){
+      footer.style.display = 'none';
+      return;
+    }
+    if(id === 'dlrShopsAssistActive'){
+      const hasDlr = dlrShopsAssistTickets(STATE.data).length > 0;
+      footer.style.display = hasDlr ? '' : 'none';
+      footer.hidden = !hasDlr;
+    } else {
+      footer.style.display = '';
+      footer.hidden = false;
+    }
+  });
+}
+
+/** CONTENT delivery footer under Active Requests — never mixed into fire lanes or Solo. */
 function renderContentDelivery(){
-  const tickets = (STATE.data && STATE.data.contentTickets) || [];
+  const tickets = contentTicketsMsPortfolio(STATE.data);
   const html = renderContentListHtml(tickets);
   const active = document.getElementById('contentListActive');
   if(active) active.innerHTML = html;
-  updateContentFooterVisibility();
+  renderDlrShopsAssist();
+  updateActiveRequestFootersVisibility();
+}
+
+function renderDlrShopsAssist(){
+  const tickets = dlrShopsAssistTickets(STATE.data);
+  const list = document.getElementById('dlrShopsListActive');
+  if(list) list.innerHTML = renderDlrShopsAssistListHtml(tickets);
+  updateActiveRequestFootersVisibility();
 }
 
 function recentlyClosedRows(){
@@ -1849,14 +1911,14 @@ document.getElementById('toggleActive').addEventListener('click', () => {
   document.getElementById('toggleActive').classList.add('active');
   document.getElementById('toggleClosed').classList.remove('active');
   renderTable();
-  updateContentFooterVisibility();
+  updateActiveRequestFootersVisibility();
 });
 document.getElementById('toggleClosed').addEventListener('click', () => {
   STATE.tableMode = 'closed';
   document.getElementById('toggleClosed').classList.add('active');
   document.getElementById('toggleActive').classList.remove('active');
   renderTable();
-  updateContentFooterVisibility();
+  updateActiveRequestFootersVisibility();
 });
 document.getElementById('configSaveBtn').addEventListener('click', saveConfig);
 document.getElementById('configResetBtn').addEventListener('click', resetConfigToDefaults);

@@ -872,7 +872,12 @@ async function fetchJiraData(){
     );
   } catch(err){
     if(err.status === 401 || err.status === 403){
-      throw new Error('Jira rejected the credentials in .env (check JIRA_EMAIL, JIRA_API_TOKEN, and for scoped tokens JIRA_CLOUD_ID).');
+      const hosted = (typeof location !== 'undefined' && location.hostname &&
+        String(location.hostname).includes('launch.studioshare'));
+      const where = hosted
+        ? 'Studioshare Launch → JiraDash → Settings → Environment variables — update JIRA_EMAIL, JIRA_API_TOKEN, and JIRA_CLOUD_ID (same values as your working local .env), then Redeploy.'
+        : 'check JIRA_EMAIL, JIRA_API_TOKEN, and JIRA_CLOUD_ID in .env, then restart npm start.';
+      throw new Error('Jira rejected the credentials (' + where + ')');
     }
     throw err;
   }
